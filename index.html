@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Lean Log">
+<meta name="theme-color" content="#0b0d0c">
+<title>Lean Log</title>
+<style>
+:root{--bg:#0b0d0c;--panel:#171b19;--line:#2d3431;--text:#f4f7f5;--dim:#a3ada8;--go:#8fe388;--left:#ffc247;--right:#6cc8ff;--bad:#ff8a7a}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{background:var(--bg);color:var(--text);font:17px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+body{margin:0 auto;max-width:560px;padding:calc(16px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom))}
+h1{font-size:20px;margin:0}
+h2{font-size:18px;margin:32px 0 10px}
+p{margin:0 0 12px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+button,select{font:inherit;color:inherit;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 16px}
+button{font-weight:600;touch-action:manipulation}
+button:focus-visible,select:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid var(--right);outline-offset:2px}
+button:disabled{opacity:.5}
+.main{width:100%;min-height:60px;font-size:19px;background:var(--go);border-color:var(--go);color:#071006}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.chip{font-size:14px;color:var(--dim)}
+.chip.ok{color:var(--go)}.chip.bad{color:var(--bad)}
+#setup{background:var(--panel);border-radius:16px;padding:20px}
+#setup h2{margin:0 0 8px;font-size:21px}
+.msg{color:var(--bad);margin:12px 0 0}
+svg{display:block;width:100%;height:auto}
+.num{text-align:center;margin-top:-34%;font-variant-numeric:tabular-nums}
+#deg{font-size:clamp(88px,29vw,150px);font-weight:750;line-height:1;letter-spacing:-.04em}
+#side{font-size:22px;font-weight:650;min-height:32px}
+.L{color:var(--left)}.R{color:var(--right)}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;margin:22px 0;border-block:1px solid var(--line)}
+.stats div{padding:12px 4px;text-align:center}
+.stats b{display:block;font-size:30px;font-variant-numeric:tabular-nums}
+.stats span{font-size:14px;color:var(--dim)}
+#last{min-height:28px;text-align:center;font-weight:600}
+details{border-top:1px solid var(--line)}
+summary{padding:14px 0;min-height:48px;cursor:pointer}
+summary small{display:block;color:var(--dim);font-size:15px;margin-left:18px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-bottom:12px}
+th{font-size:14px;color:var(--dim);font-weight:500;text-align:left}
+th,td{padding:8px 4px;border-bottom:1px solid var(--line)}
+th:not(:first-child):not(:nth-child(2)),td:not(:first-child):not(:nth-child(2)){text-align:right}
+td b{font-size:19px}
+.del{min-height:44px;color:var(--bad);margin-bottom:16px;font-size:15px}
+label{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:10px 0;border-top:1px solid var(--line)}
+input[type=checkbox]{width:28px;height:28px;accent-color:var(--go);flex:none}
+.dim{color:var(--dim);font-size:15px}
+</style>
+</head>
+<body>
+<header><h1>Lean Log</h1><span class="chip" id="gps" role="status">GPS off</span></header>
+
+<section id="setup">
+  <h2 id="stepTitle">Start a ride</h2>
+  <p id="stepText">Uses your phone's motion sensors and GPS speed. Everything is saved only on this phone.</p>
+  <button class="main" id="stepBtn">Turn on sensors</button>
+  <p class="msg" id="msg" role="alert" hidden></p>
+</section>
+
+<section id="live" hidden>
+  <svg viewBox="0 0 400 235" aria-hidden="true">
+    <g id="ticks"></g>
+    <path id="arc" fill="none" stroke-width="16" stroke-linecap="butt"/>
+    <line id="pkL" stroke="#ffc247" stroke-width="5"/>
+    <line id="pkR" stroke="#6cc8ff" stroke-width="5"/>
+  </svg>
+  <div class="num"><div id="deg">0°</div><div id="side">Upright</div></div>
+  <div class="stats">
+    <div><b class="L" id="maxL">0°</b><span>Max left</span></div>
+    <div><b id="mph">0</b><span>mph</span></div>
+    <div><b class="R" id="maxR">0°</b><span>Max right</span></div>
+  </div>
+  <p id="last" class="dim">Your leans save here when you straighten up</p>
+  <p class="msg" id="liveMsg" hidden></p>
+  <div class="row"><button id="zero">Zero again</button><button id="stop">End ride</button></div>
+</section>
+
+<h2>Saved leans</h2>
+<div id="log"></div>
+<button id="csv" hidden>Export all as CSV</button>
+
+<h2>Settings</h2>
+<label>Save leans bigger than
+  <select id="thr"><option value="5">5°</option><option value="10">10°</option><option value="15">15°</option><option value="20">20°</option><option value="30">30°</option></select>
+</label>
+<label>Only save while moving (turn off to test at home)<input type="checkbox" id="moving"></label>
+<p class="dim">Lean is an estimate, best for comparing one lean with another. Look at it after the ride, and don't use it to judge how much grip is left.</p>
+
+<script>
+/* CORE-START : sensor math, no page code in here */
+const G = 9.80665, D2R = Math.PI/180;
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const mul=(a,s)=>[a[0]*s,a[1]*s,a[2]*s];
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const len=a=>Math.sqrt(dot(a,a));
+const unit=a=>mul(a,1/(len(a)||1));
+
+// Browsers disagree on which axis alpha/beta/gamma mean, so we detect it.
+const AXES = {
+  spec: r=>[r.beta*D2R, r.gamma*D2R, r.alpha*D2R],
+  xyz:  r=>[r.alpha*D2R, r.beta*D2R, r.gamma*D2R]
+};
+
+// While the phone is tilted by hand, gravity must move the way the gyro says.
+class AxisCheck{
+  constructor(){this.err={spec:0,xyz:0};this.energy=0;this.g=null;this.reset();}
+  reset(){this.g0=null;this.t=0;this.pred={spec:[0,0,0],xyz:[0,0,0]};}
+  add(a,rate,dt){
+    if(!(dt>0)||dt>0.2){this.reset();return null;}
+    this.g=a;
+    if(!this.g0){this.g0=a;return null;}
+    for(const k in AXES) this.pred[k]=add(this.pred[k],mul(cross(AXES[k](rate),a),-dt));
+    this.t+=dt;
+    if(this.t>=0.25){
+      const d=sub(a,this.g0);
+      this.energy+=dot(d,d);
+      for(const k in AXES){const e=sub(d,this.pred[k]);this.err[k]+=dot(e,e);}
+      this.reset();
+    }
+    return this.result();
+  }
+  progress(){return Math.min(1,this.energy/250);}
+  result(){
+    if(this.energy<250) return null;
+    const [best,other]=this.err.spec<this.err.xyz?['spec','xyz']:['xyz','spec'];
+    return this.err[best]<0.35*this.energy && this.err[best]<0.5*this.err[other] ? best : null;
+  }
+}
+
+// Bike axes from the phone's "up" while the bike is upright and the screen faces the rider.
+function makeFrame(up){
+  up=unit(up);
+  let top=[0,1,0];
+  if(Math.hypot(up[0],up[1])>0.26)
+    top=Math.abs(up[0])>Math.abs(up[1])?[Math.sign(up[0]),0,0]:[0,Math.sign(up[1]),0];
+  let right=cross(top,[0,0,1]);
+  right=unit(sub(right,mul(up,dot(right,up))));
+  return {up,right,fwd:cross(up,right)};
+}
+
+// Lean in radians, right positive.
+class LeanFilter{
+  constructor(frame,gyroZero){this.f=frame;this.w0=gyroZero;this.phi=0;this.bias=0;this.fresh=true;}
+  step(a,w,speed,gpsOk,dt){
+    const f=this.f; w=sub(w,this.w0);
+    const roll=dot(w,f.fwd), wu=dot(w,f.up), wr=dot(w,f.right);
+    const yaw=wu*Math.cos(this.phi)-wr*Math.sin(this.phi);
+    const tilt=Math.atan2(-dot(a,f.right),dot(a,f.up));   // what a plain level would show
+    const turn=Math.atan(-speed*yaw/G);                   // lean hidden by cornering force
+    const ref=turn+tilt;
+    if(!(dt>0)||dt>0.25||this.fresh){this.phi=ref;this.fresh=false;return this.phi;}
+    // Without GPS speed the reference is only right when going straight.
+    const trust=gpsOk||Math.abs(yaw)<0.04?1:0;
+    const e=Math.max(-0.5,Math.min(0.5,ref-this.phi))*trust;
+    this.bias=Math.max(-0.035,Math.min(0.035,this.bias-0.03*e*dt));
+    this.phi+=(roll-this.bias+0.5*e)*dt;
+    this.phi=Math.max(-1.3,Math.min(1.3,this.phi));
+    return this.phi;
+  }
+}
+
+// One lean = past the threshold, until the bike straightens up or flips to the other side.
+class LeanLogger{
+  constructor(){this.cur=null;this.s=0;}
+  cancel(){this.cur=null;}
+  feed(deg,speed,t,dt,o){
+    this.s+=(deg-this.s)*Math.min(1,dt/0.12);
+    const m=Math.abs(this.s),side=this.s<0?'L':'R';let done=null;
+    const c=this.cur;
+    if(c){
+      const flipped=side!==c.side;
+      if(!flipped&&m>c.peak){c.peak=m;c.speed=speed;}
+      if(m<Math.max(3,o.threshold*0.5)){c.low+=dt;} else c.low=0;
+      if(flipped||c.low>=0.3){
+        if(t-c.t>=600&&(!o.movingOnly||c.speed>2.5))
+          done={t:c.t,side:c.side,peak:Math.round(c.peak*10)/10,sec:Math.round((t-c.t)/100)/10,mph:Math.round(c.speed*2.23694)};
+        this.cur=null;
+      }
+    }
+    if(!this.cur&&m>=o.threshold) this.cur={t,side,peak:m,speed,low:0};
+    return done;
+  }
+}
+/* CORE-END */
+
+const $=id=>document.getElementById(id);
+const load=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??d;}catch{return d;}};
+let storageOk=true;
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));storageOk=true;}catch{storageOk=false;}};
+
+let leans=load('lean.log',[]);
+let opts=Object.assign({threshold:10,movingOnly:true},load('lean.opts',{}));
+let axis=load('lean.axis',null);
+let mode='off',check=null,samples=[],filter=null,logger=new LeanLogger(),sign=null,ori=null;
+let lastT=null,lastMotion=0,rideId=0,max={L:0,R:0},shown=0,phiDeg=0,lock=null,watch=null,lockFailed=false;
+let gps={speed:0,at:0,pos:null};
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const gpsOk=()=>gps.at&&Date.now()-gps.at<4000;
+
+function step(title,text,btn){$('stepTitle').textContent=title;$('stepText').textContent=text;$('stepBtn').hidden=!btn;if(btn)$('stepBtn').textContent=btn;}
+function fail(t){$('msg').textContent=t;$('msg').hidden=!t;}
+
+async function turnOn(){
+  fail('');
+  if(!window.isSecureContext) return fail('This page has to be opened from an https:// address to use the sensors.');
+  if(typeof DeviceMotionEvent==='undefined') return fail('This device has no motion sensors. Open the page on your phone.');
+  try{
+    const ask=[];
+    if(DeviceMotionEvent.requestPermission) ask.push(DeviceMotionEvent.requestPermission());
+    if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission) ask.push(DeviceOrientationEvent.requestPermission());
+    if((await Promise.all(ask)).some(r=>r!=='granted')) return fail(window.self!==window.top||location.protocol!=='https:'?'Motion sensors are blocked in this preview. Open the app from its web address in Safari.':'Motion access was denied. Close this tab, quit and reopen Safari, then tap Allow.');
+  }catch(e){return fail('Could not turn on the sensors: '+e.message);}
+  addEventListener('devicemotion',onMotion);
+  addEventListener('deviceorientation',e=>{if(e.beta!=null)ori=[e.beta*D2R,e.gamma*D2R];});
+  startGps();keepAwake();
+  setTimeout(()=>{if(!lastMotion)fail('No sensor data is arriving. Open this page in Safari on your phone.');},2500);
+  axis?askZero():startCheck();
+}
+function startCheck(){
+  mode='check';check=new AxisCheck();
+  step('Quick sensor check','Hold the phone in your hand and slowly tilt it in every direction. You only do this once.');
+}
+function askZero(){
+  mode='ready';
+  step('Zero the bike','Put the phone in its mount with the screen facing you. Hold the bike straight up on level ground, bars straight, engine off. Not on the kickstand.','Zero now');
+}
+function startZero(){
+  fail('');mode='zero';samples=[];
+  step('Hold still…','Keep the bike upright for two seconds.');
+}
+function finishZero(){
+  const n=samples.length,mean=k=>mul(samples.reduce((s,x)=>add(s,x[k]),[0,0,0]),1/n);
+  const a=mean('a'),w=mean('w');
+  const shake=Math.sqrt(samples.reduce((s,x)=>{const d=sub(x.w,w);return s+dot(d,d);},0)/n);
+  if(shake>0.08||len(w)>0.1||Math.abs(len(a)-G)>1){askZero();return fail('The bike moved. Hold it steady and try again.');}
+  // iPhone and Android report gravity with opposite signs; tilt angles settle which one this is.
+  if(ori){const [b,g]=ori;sign=dot(a,[-Math.cos(b)*Math.sin(g),Math.sin(b),Math.cos(b)*Math.cos(g)])>=0?1:-1;}
+  else sign=isIOS?-1:1;
+  filter=new LeanFilter(makeFrame(mul(a,sign)),w);
+  logger=new LeanLogger();
+  if(!rideId){rideId=Date.now();max={L:0,R:0};}
+  mode='live';$('setup').hidden=true;$('live').hidden=false;
+}
+function onMotion(e){
+  const g=e.accelerationIncludingGravity,r=e.rotationRate;
+  if(!g||g.x==null||!r||r.alpha==null) return;
+  lastMotion=Date.now();
+  const dt=lastT==null?0:(e.timeStamp-lastT)/1000;lastT=e.timeStamp;
+  const a=[g.x,g.y,g.z];
+  if(mode==='check'){
+    const got=check.add(a,r,dt);
+    $('stepText').textContent='Hold the phone in your hand and slowly tilt it in every direction. '+Math.round(check.progress()*100)+'%';
+    if(got){axis=got;save('lean.axis',axis);askZero();}
+    else if(check.energy>1500) check=new AxisCheck();
+    return;
+  }
+  if(!axis) return;
+  const w=AXES[axis](r);
+  if(mode==='zero'){
+    samples.push({a,w,t:e.timeStamp});
+    if(samples.length>20&&e.timeStamp-samples[0].t>=2000) finishZero();
+    return;
+  }
+  if(mode!=='live') return;
+  if(dt>0.25) logger.cancel();
+  phiDeg=filter.step(mul(a,sign),w,gps.speed,gpsOk(),dt)/D2R;
+  const hit=logger.feed(phiDeg,gps.speed,Date.now(),Math.min(dt,0.25),opts);
+  if(hit) record(hit);
+}
+function record(x){
+  x.ride=rideId;leans.push(x);save('lean.log',leans);
+  max[x.side]=Math.max(max[x.side],x.peak);
+  $('last').className=x.side;
+  $('last').textContent='Saved: '+Math.round(x.peak)+'° '+(x.side==='L'?'left':'right')+' at '+x.mph+' mph';
+  drawLog();
+}
+function startGps(){
+  if(!navigator.geolocation) return;
+  watch=navigator.geolocation.watchPosition(p=>{
+    const c=p.coords;let v=c.speed;
+    if(v==null||v<0){
+      v=0;const q=gps.pos;
+      if(q&&p.timestamp>q.t){
+        const dy=(c.latitude-q.la)*111320,dx=(c.longitude-q.lo)*111320*Math.cos(c.latitude*D2R),d=Math.hypot(dx,dy);
+        if(d>c.accuracy) v=Math.min(90,d/((p.timestamp-q.t)/1000));
+      }
+    }
+    gps={speed:v,at:Date.now(),pos:{la:c.latitude,lo:c.longitude,t:p.timestamp}};
+  },e=>{if(e.code===1)$('gps').dataset.denied='1';},{enableHighAccuracy:true,maximumAge:0,timeout:15000});
+}
+async function keepAwake(){
+  try{lock=await navigator.wakeLock.request('screen');lockFailed=false;}catch{lockFailed=true;}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){logger.cancel();lastT=null;}
+  else if(mode!=='off') keepAwake();
+});
+function endRide(){
+  mode='off';rideId=0;phiDeg=0;lastT=null;
+  removeEventListener('devicemotion',onMotion);
+  if(watch!=null) navigator.geolocation.clearWatch(watch);
+  watch=null;gps={speed:0,at:0,pos:null};
+  if(lock) lock.release().catch(()=>{});
+  lock=null;lastMotion=0;
+  $('live').hidden=true;$('setup').hidden=false;
+  step('Start a ride',"Uses your phone's motion sensors and GPS speed. Everything is saved only on this phone.",'Turn on sensors');
+  drawLog();
+}
+
+/* ---------- drawing ---------- */
+const pt=(deg,r)=>{const a=deg*1.4*D2R;return [200+r*Math.sin(a),205-r*Math.cos(a)];};
+const seg=(el,deg,r1,r2)=>{const p=pt(deg,r1),q=pt(deg,r2);el.setAttribute('x1',p[0]);el.setAttribute('y1',p[1]);el.setAttribute('x2',q[0]);el.setAttribute('y2',q[1]);};
+for(let d=-60;d<=60;d+=10){
+  const l=document.createElementNS('http://www.w3.org/2000/svg','line');
+  seg(l,d,186,d%30?178:170);l.setAttribute('stroke',d%30?'#59635e':'#c9d1cd');l.setAttribute('stroke-width',d%30?2:4);
+  $('ticks').append(l);
+}
+function frame(){
+  requestAnimationFrame(frame);
+  const ok=gpsOk(),chip=$('gps');
+  chip.textContent=mode==='off'?'GPS off':chip.dataset.denied?'Location blocked':ok?'GPS ready':'Finding GPS…';
+  chip.className='chip '+(mode==='off'?'':ok?'ok':'bad');
+  if(mode!=='live') return;
+  shown+=(phiDeg-shown)*0.25;
+  const m=Math.abs(shown),n=Math.round(m),side=shown<0?'L':'R',c=Math.min(60,m)*(side==='L'?-1:1);
+  $('deg').textContent=n+'°';
+  $('side').textContent=n<3?'Upright':side==='L'?'Left':'Right';
+  $('side').className=n<3?'':side;
+  const p=pt(0,155),q=pt(c,155);
+  $('arc').setAttribute('d',`M${p} A155 155 0 0 ${c<0?0:1} ${q}`);
+  $('arc').setAttribute('stroke',side==='L'?'#ffc247':'#6cc8ff');
+  seg($('pkL'),-Math.min(60,max.L),142,190);seg($('pkR'),Math.min(60,max.R),142,190);
+  $('pkL').style.display=max.L?'':'none';$('pkR').style.display=max.R?'':'none';
+  $('maxL').textContent=Math.round(max.L)+'°';$('maxR').textContent=Math.round(max.R)+'°';
+  $('mph').textContent=ok?Math.round(gps.speed*2.23694):'--';
+  $('zero').disabled=gps.speed>1.5;
+  const warn=!storageOk?'Leans are not being saved. Turn off Private Browsing.'
+    :Date.now()-lastMotion>1500?'Sensor data stopped. End the ride and start again.'
+    :chip.dataset.denied?'Allow location for this page. Lean is not accurate in corners without speed.'
+    :lockFailed?'The screen may turn off. Set Auto-Lock to Never in iPhone Settings for this ride.':'';
+  $('liveMsg').textContent=warn;$('liveMsg').hidden=!warn;
+}
+function drawLog(){
+  const box=$('log'),open=new Set([...box.querySelectorAll('details[open]')].map(d=>+d.dataset.r));
+  box.textContent='';$('csv').hidden=!leans.length;
+  if(!leans.length){const p=document.createElement('p');p.className='dim';p.textContent='No leans yet. Each one is added when you straighten back up.';box.append(p);return;}
+  const rides=[...new Set(leans.map(x=>x.ride))].sort((a,b)=>b-a);
+  rides.forEach((r,i)=>{
+    const L=leans.filter(x=>x.ride===r),top=s=>Math.round(Math.max(0,...L.filter(x=>x.side===s).map(x=>x.peak)));
+    const d=document.createElement('details');d.dataset.r=r;d.open=open.has(r)||(i===0&&!open.size);
+    const when=new Date(r).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+    d.innerHTML=`<summary><b>${when}</b><small>${L.length} lean${L.length===1?'':'s'}, max ${top('L')}° left, ${top('R')}° right</small></summary>
+    <table><thead><tr><th>Time</th><th>Lean</th><th>Speed</th><th>Length</th></tr></thead><tbody>${
+      L.slice().reverse().map(x=>`<tr><td>${new Date(x.t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})}</td><td class="${x.side}"><b>${Math.round(x.peak)}°</b> ${x.side==='L'?'left':'right'}</td><td>${x.mph} mph</td><td>${x.sec.toFixed(1)} s</td></tr>`).join('')
+    }</tbody></table>`;
+    const b=document.createElement('button');b.className='del';b.textContent='Delete this ride';
+    b.onclick=()=>{if(confirm('Delete this ride and its '+L.length+' saved leans?')){leans=leans.filter(x=>x.ride!==r);save('lean.log',leans);if(r===rideId)max={L:0,R:0};drawLog();}};
+    d.append(b);box.append(d);
+  });
+}
+async function exportCsv(){
+  const rows=['ride_start,time,side,max_lean_deg,speed_mph,duration_s',...leans.map(x=>[new Date(x.ride).toISOString(),new Date(x.t).toISOString(),x.side==='L'?'left':'right',x.peak,x.mph,x.sec].join(','))];
+  const file=new File([rows.join('\n')],'lean-log.csv',{type:'text/csv'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});}catch{}return;}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+$('stepBtn').onclick=()=>mode==='ready'?startZero():turnOn();
+$('zero').onclick=()=>{logger.cancel();$('live').hidden=true;$('setup').hidden=false;askZero();};
+$('stop').onclick=endRide;
+$('csv').onclick=exportCsv;
+$('thr').value=String(opts.threshold);$('moving').checked=opts.movingOnly;
+$('thr').onchange=e=>{opts.threshold=+e.target.value;save('lean.opts',opts);};
+$('moving').onchange=e=>{opts.movingOnly=e.target.checked;save('lean.opts',opts);};
+drawLog();frame();
+</script>
+</body>
+</html>
